@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# VibeCheck 🎧
 
-## Getting Started
+**What does your music say about you?** Connect Spotify and get a playful, data-grounded personality reading from your top artists, tracks, eras and listening hours, written by Claude. It includes a downloadable share card.
 
-First, run the development server:
+## How it works
+
+1. **Spotify login (PKCE).** This runs in the browser with no client secret. It asks only for the `user-top-read` and `user-read-recently-played` scopes (read-only).
+2. **Crunching in the browser.** The app pulls your top artists and tracks over 4 weeks, 6 months and all time, plus your last 50 plays. It turns them into a compact summary: top genres, a "mainstream" score, release decades, loyalty (all-time vs. recent overlap), artist variety, explicit ratio and a 24-hour listening clock.
+3. **The reading.** `POST /api/analyze` sends the summary to Claude (`claude-opus-5-5`) using structured outputs. Claude returns an archetype, tagline, reading, 5 scored traits, green and red flags, a "main character moment" and 3 artist recommendations.
+4. Nothing is stored. The Spotify token lives in `sessionStorage`.
+
+There's also a **"Try a demo listener"** button that runs a made-up profile, so you can test the app without Spotify.
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 1. Spotify Client ID
+1. Go to https://developer.spotify.com/dashboard and create an app. Choose the **Web API** option.
+2. Add this Redirect URI: `http://127.0.0.1:3000/callback`. Spotify doesn't accept `localhost`, so open the app at `127.0.0.1`.
+3. Copy the **Client ID** into `NEXT_PUBLIC_SPOTIFY_CLIENT_ID`.
+4. New Spotify apps start in *Development mode*. Under **User Management**, add the Spotify account email of every person who should be able to log in.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 2. Claude API key
+Create a key at https://platform.claude.com and put it in `ANTHROPIC_API_KEY`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 3. Run
+```bash
+npm run dev
+# open http://127.0.0.1:3000
+```
 
-## Learn More
+## Notes
+- Spotify has restricted some Web API fields for new apps (for example, audio features). The app handles missing `genres` or `popularity` and works with whatever data comes back.
+- The model is told to stick to taste and vibe and not to guess at sensitive traits.
+- Refusal fallback is enabled (`fallbacks: "default"`). If the main model declines, the API retries the request on a fallback model.
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Ideas for v2
+- Upload a Spotify "Extended streaming history" export for years of data (skips, binges, seasonal patterns)
+- Friend compatibility: compare two readings
+- Generate a "soundtrack of your personality" playlist

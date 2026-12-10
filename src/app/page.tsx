@@ -1,69 +1,157 @@
-import Image from "next/image";
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { beginLogin, clientId, fetchSummary, getToken, logout } from "@/lib/spotify";
+import { demoSummary } from "@/lib/demo";
+import type { ListeningSummary, Profile } from "@/lib/types";
+import Results from "@/components/Results";
+
+type Phase =
+  | { kind: "idle" }
+  | { kind: "loading"; step: string }
+  | { kind: "done"; summary: ListeningSummary; profile: Profile; demo: boolean }
+  | { kind: "error"; message: string };
+
+const READING_LINES = [
+  "Counting your 2am repeats…",
+  "Judging your guilty pleasures (lovingly)…",
+  "Cross-referencing your sad-song index…",
+  "Consulting the vinyl oracle…",
+  "Measuring how mainstream you really are…",
+];
 
 export default function Home() {
+  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+
+  const run = useCallback(async (demo: boolean) => {
+    try {
+      let summary: ListeningSummary;
+      if (demo) {
+        summary = demoSummary();
+      } else {
+        const token = getToken();
+        if (!token) return beginLogin();
+        setPhase({ kind: "loading", step: "Pulling your top artists & tracks…" });
+        summary = await fetchSummary(token);
+      }
+      setPhase({ kind: "loading", step: READING_LINES[0] });
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(summary),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Something went wrong");
+      setPhase({ kind: "done", summary, profile: json.profile, demo });
+    } catch (e) {
+      setPhase({ kind: "error", message: (e as Error).message });
+    }
+  }, []);
+
+  // Coming back from /callback: start automatically.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("go") && getToken()) {
+      window.history.replaceState(null, "", "/");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      run(false);
+    }
+  }, [run]);
+
+  // Rotate the fun loading lines while Claude is reading.
+  useEffect(() => {
+    if (phase.kind !== "loading" || !READING_LINES.includes(phase.step)) return;
+    const id = setInterval(() => {
+      setPhase((p) =>
+        p.kind === "loading"
+          ? { kind: "loading", step: READING_LINES[(READING_LINES.indexOf(p.step) + 1) % READING_LINES.length] }
+          : p,
+      );
+    }, 2600);
+    return () => clearInterval(id);
+  }, [phase]);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="relative flex flex-1 flex-col items-center overflow-hidden px-5 py-12">
+      <div className="blob bg-fuchsia-600/40 -left-40 -top-40" />
+      <div className="blob bg-emerald-500/30 -right-40 top-60" />
+
+      {phase.kind === "done" ? (
+        <Results
+          summary={phase.summary}
+          profile={phase.profile}
+          demo={phase.demo}
+          onReset={() => {
+            if (!phase.demo) logout();
+            setPhase({ kind: "idle" });
+          }}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+      ) : (
+        <section className="relative z-10 mt-[10vh] flex max-w-xl flex-col items-center text-center">
+          <span className="mb-6 rounded-full border border-white/15 px-3 py-1 text-xs uppercase tracking-[0.2em] text-white/60">
+            VibeCheck
+          </span>
+          <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">
+            What does your music
+            <br />
+            <span className="bg-gradient-to-r from-fuchsia-400 via-pink-300 to-emerald-300 bg-clip-text text-transparent">
+              say about you?
+            </span>
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-6 text-lg text-white/60">
+            Connect Spotify and get a personality reading built from your top artists, tracks,
+            eras and late-night listening habits. Brutally specific. Mostly kind.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+
+          {phase.kind === "loading" ? (
+            <div className="mt-12 flex flex-col items-center gap-4">
+              <Equalizer />
+              <p className="text-white/70">{phase.step}</p>
+            </div>
+          ) : (
+            <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row">
+              <button
+                onClick={() => run(false)}
+                disabled={!clientId}
+                className="rounded-full bg-[#1DB954] px-7 py-3.5 font-semibold text-black transition hover:scale-[1.03] hover:bg-[#1ed760] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Connect Spotify
+              </button>
+              <button
+                onClick={() => run(true)}
+                className="rounded-full border border-white/20 px-7 py-3.5 font-medium text-white/80 transition hover:bg-white/10"
+              >
+                Try a demo listener
+              </button>
+            </div>
+          )}
+
+          {!clientId && phase.kind === "idle" && (
+            <p className="mt-4 text-sm text-amber-300/80">
+              Set NEXT_PUBLIC_SPOTIFY_CLIENT_ID in .env.local to enable Spotify login.
+            </p>
+          )}
+          {phase.kind === "error" && <p className="mt-6 text-red-300">{phase.message}</p>}
+
+          <p className="mt-16 max-w-sm text-xs text-white/40">
+            Read-only access to your top items and recently played. Your data is used only to
+            generate this reading and isn&apos;t stored.
+          </p>
+        </section>
+      )}
+    </main>
+  );
+}
+
+function Equalizer() {
+  return (
+    <div className="flex h-10 items-end gap-1.5">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <span
+          key={i}
+          className="eq-bar w-2 rounded-full bg-gradient-to-t from-fuchsia-500 to-emerald-300"
+          style={{ animationDelay: `${i * 0.12}s` }}
+        />
+      ))}
     </div>
   );
 }
